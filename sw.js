@@ -1,10 +1,10 @@
 // Service Worker for Paragon PWA
-const CACHE_NAME = 'paragon-cache-v13';
+const CACHE_NAME = 'paragon-cache-v14';
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
-  './css/style.css',
-  './js/app.js',
+  './css/style.css?v=14',
+  './js/app.js?v=14',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png'

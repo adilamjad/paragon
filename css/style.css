@@ -689,10 +689,82 @@ button:active {
   border-radius: var(--radius-lg);
   padding: 12px 14px;
   display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: all var(--transition-fast);
+}
+
+.tx-card-main {
+  display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  transition: all var(--transition-fast);
+  width: 100%;
+}
+
+.tx-running-balances {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  width: 100%;
+}
+
+.tx-bal-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 0.72rem;
+  min-width: 0;
+}
+
+.tx-bal-item.buffer-bal.affected {
+  background: rgba(59, 130, 246, 0.09);
+  border-color: rgba(59, 130, 246, 0.3);
+}
+
+.tx-bal-item.faiza-bal.affected {
+  background: rgba(236, 72, 153, 0.09);
+  border-color: rgba(236, 72, 153, 0.3);
+}
+
+.tx-bal-label {
+  color: var(--text-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tx-bal-val {
+  font-weight: 700;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.tx-bal-item.buffer-bal.affected .tx-bal-val {
+  color: #93c5fd;
+}
+
+.tx-bal-item.faiza-bal.affected .tx-bal-val {
+  color: #f9a8d4;
+}
+
+.tx-bal-item.negative .tx-bal-val {
+  color: var(--accent-red);
+}
+
+@media (max-width: 420px) {
+  .tx-bal-item {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
 }
 
 .transaction-card:hover {
@@ -2440,12 +2512,14 @@ button:active {
   vertical-align: middle;
 }
 
-.tx-source-badge.source-buffer {
+.tx-source-badge.source-buffer,
+.tx-source-badge.buffer {
   background: rgba(59, 130, 246, 0.15);
   color: #93c5fd;
 }
 
-.tx-source-badge.source-faiza {
+.tx-source-badge.source-faiza,
+.tx-source-badge.faiza {
   background: rgba(236, 72, 153, 0.15);
   color: #f9a8d4;
 }

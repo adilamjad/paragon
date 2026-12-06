@@ -425,6 +425,50 @@
     };
   }
 
+  /**
+   * Computes running Buffer Account and Faiza's Wallet balances after each transaction
+   * in chronological order across all transactions.
+   */
+  function computeRunningBalancesByTx() {
+    const balanceMap = new Map();
+    const chronological = [...transactions].filter(Boolean).sort((a, b) => {
+      const dateCmp = String(a.date || '').localeCompare(String(b.date || ''));
+      if (dateCmp !== 0) return dateCmp;
+      const tsCmp = (Number(a.timestamp) || 0) - (Number(b.timestamp) || 0);
+      if (tsCmp !== 0) return tsCmp;
+      return String(a.id || '').localeCompare(String(b.id || ''));
+    });
+
+    let runningBuffer = 0;
+    let runningFaiza = 0;
+
+    chronological.forEach(tx => {
+      const amt = Number(tx.amount) || 0;
+      const tType = tx.type || 'expense';
+
+      if (tType === 'income') {
+        runningBuffer += amt;
+      } else if (tType === 'transfer') {
+        runningBuffer -= amt;
+        runningFaiza += amt;
+      } else {
+        const paidFrom = getTxPaidFrom(tx);
+        if (paidFrom === 'faiza_wallet') {
+          runningFaiza -= amt;
+        } else {
+          runningBuffer -= amt;
+        }
+      }
+
+      balanceMap.set(tx.id || tx, {
+        buffer: runningBuffer,
+        faiza: runningFaiza
+      });
+    });
+
+    return balanceMap;
+  }
+
   function loadDeviceProfile() {
     try {
       const saved = localStorage.getItem(PROFILE_STORAGE_KEY);
@@ -1748,7 +1792,15 @@
       return;
     }
 
-    filtered.sort((a, b) => b.timestamp - a.timestamp);
+    const runningBalanceMap = computeRunningBalancesByTx();
+
+    filtered.sort((a, b) => {
+      const dateCmp = String(b.date || '').localeCompare(String(a.date || ''));
+      if (dateCmp !== 0) return dateCmp;
+      const tsCmp = (Number(b.timestamp) || 0) - (Number(a.timestamp) || 0);
+      if (tsCmp !== 0) return tsCmp;
+      return String(b.id || '').localeCompare(String(a.id || ''));
+    });
 
     // Group by Day
     const groups = {};
@@ -1828,36 +1880,58 @@
                     : `<span class="tx-source-badge buffer">🏦 Buffer</span>`)
                 : '';
 
+              const bal = runningBalanceMap.get(tx.id || tx) || { buffer: 0, faiza: 0 };
+              const bufferBalStr = bal.buffer >= 0
+                ? `${settings.currency} ${formatNumber(bal.buffer)}`
+                : `-${settings.currency} ${formatNumber(Math.abs(bal.buffer))}`;
+              const faizaBalStr = bal.faiza >= 0
+                ? `${settings.currency} ${formatNumber(bal.faiza)}`
+                : `-${settings.currency} ${formatNumber(Math.abs(bal.faiza))}`;
+              const bufferAffected = isInc || isTransfer || paidFrom === 'buffer';
+              const faizaAffected = isTransfer || (!isInc && paidFrom === 'faiza_wallet');
+
               return `
                 <div class="transaction-card" data-id="${escapeHTML(tx.id)}">
-                  <div class="tx-left">
-                    <div class="tx-icon-badge" style="background: ${cat.bg}; color: ${cat.color};">
-                      ${ICONS[cat.icon] || ICONS['tag']}
-                    </div>
-                    <div class="tx-details">
-                      <div class="tx-category-title">
-                        ${escapeHTML(cat.name)}
-                        ${isInc ? `<span class="tx-type-badge income">🏦 Fund In</span>` : ''}
-                        ${isTransfer ? `<span class="tx-type-badge transfer">🔄 To Faiza</span>` : ''}
+                  <div class="tx-card-main">
+                    <div class="tx-left">
+                      <div class="tx-icon-badge" style="background: ${cat.bg}; color: ${cat.color};">
+                        ${ICONS[cat.icon] || ICONS['tag']}
                       </div>
-                      ${tx.notes ? `<div class="tx-notes">${escapeHTML(tx.notes)}</div>` : ''}
-                      <div class="tx-meta">
-                        ${timeDisplay} • <span class="tx-member-pill member-${mem.id}">${mem.avatar} ${escapeHTML(mem.name)}</span>
-                        ${sourceBadgeHtml ? `• ${sourceBadgeHtml}` : ''}
+                      <div class="tx-details">
+                        <div class="tx-category-title">
+                          ${escapeHTML(cat.name)}
+                          ${isInc ? `<span class="tx-type-badge income">🏦 Fund In</span>` : ''}
+                          ${isTransfer ? `<span class="tx-type-badge transfer">🔄 To Faiza</span>` : ''}
+                        </div>
+                        ${tx.notes ? `<div class="tx-notes">${escapeHTML(tx.notes)}</div>` : ''}
+                        <div class="tx-meta">
+                          ${timeDisplay} • <span class="tx-member-pill member-${mem.id}">${mem.avatar} ${escapeHTML(mem.name)}</span>
+                          ${sourceBadgeHtml ? `• ${sourceBadgeHtml}` : ''}
+                        </div>
+                      </div>
+                    </div>
+                    <div class="tx-right">
+                      <div class="tx-amount ${isInc ? 'income-amount' : isTransfer ? 'transfer-amount' : ''}">
+                        ${isInc ? '+' : isTransfer ? '🔄 ' : ''}${settings.currency} ${formatNumber(tx.amount)}
+                      </div>
+                      <div class="tx-actions">
+                        <button type="button" class="tx-action-btn edit" data-id="${escapeHTML(tx.id)}" title="Edit" aria-label="Edit transaction">
+                          ${ICONS['edit']}
+                        </button>
+                        <button type="button" class="tx-action-btn delete" data-id="${escapeHTML(tx.id)}" title="Delete" aria-label="Delete transaction">
+                          ${ICONS['trash']}
+                        </button>
                       </div>
                     </div>
                   </div>
-                  <div class="tx-right">
-                    <div class="tx-amount ${isInc ? 'income-amount' : isTransfer ? 'transfer-amount' : ''}">
-                      ${isInc ? '+' : isTransfer ? '🔄 ' : ''}${settings.currency} ${formatNumber(tx.amount)}
+                  <div class="tx-running-balances" aria-label="Remaining balances after transaction">
+                    <div class="tx-bal-item buffer-bal${bal.buffer < 0 ? ' negative' : ''}${bufferAffected ? ' affected' : ''}">
+                      <span class="tx-bal-label">🏦 Buffer</span>
+                      <span class="tx-bal-val">${bufferBalStr}</span>
                     </div>
-                    <div class="tx-actions">
-                      <button type="button" class="tx-action-btn edit" data-id="${escapeHTML(tx.id)}" title="Edit" aria-label="Edit transaction">
-                        ${ICONS['edit']}
-                      </button>
-                      <button type="button" class="tx-action-btn delete" data-id="${escapeHTML(tx.id)}" title="Delete" aria-label="Delete transaction">
-                        ${ICONS['trash']}
-                      </button>
+                    <div class="tx-bal-item faiza-bal${bal.faiza < 0 ? ' negative' : ''}${faizaAffected ? ' affected' : ''}">
+                      <span class="tx-bal-label">👛 Faiza's Wallet</span>
+                      <span class="tx-bal-val">${faizaBalStr}</span>
                     </div>
                   </div>
                 </div>
