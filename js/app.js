@@ -91,7 +91,7 @@
     },
     {
       id: 'pocket',
-      name: 'Pocket',
+      name: 'Loan Payment',
       type: 'expense',
       icon: 'wallet',
       color: '#14b8a6',
@@ -274,8 +274,11 @@
 
   function getExpenseCategories() {
     const customExp = customCategories.filter(c => (c.type || 'expense') === 'expense');
-    const hasCustomPocket = customExp.some(c => (c.name || '').trim().toLowerCase() === 'pocket');
-    const defaults = hasCustomPocket
+    const hasCustomLoanPayment = customExp.some(c => {
+      const n = (c.name || '').trim().toLowerCase();
+      return n === 'pocket' || n === 'loan payment';
+    });
+    const defaults = hasCustomLoanPayment
       ? DEFAULT_EXPENSE_CATEGORIES.filter(c => c.id !== 'pocket')
       : DEFAULT_EXPENSE_CATEGORIES;
     return [...defaults, ...customExp];
@@ -647,6 +650,18 @@
   }
 
   // --- Storage ---
+  function migrateCustomCategoryNames(list) {
+    let changed = false;
+    if (!Array.isArray(list)) return false;
+    list.forEach(c => {
+      if (c && (c.type || 'expense') === 'expense' && (c.name || '').trim().toLowerCase() === 'pocket') {
+        c.name = 'Loan Payment';
+        changed = true;
+      }
+    });
+    return changed;
+  }
+
   function loadCustomCategories() {
     try {
       const saved = localStorage.getItem(CUSTOM_CATEGORIES_KEY);
@@ -654,6 +669,9 @@
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) {
           customCategories = parsed;
+          if (migrateCustomCategoryNames(customCategories)) {
+            localStorage.setItem(CUSTOM_CATEGORIES_KEY, JSON.stringify(customCategories));
+          }
         }
       }
     } catch (e) {
@@ -685,12 +703,13 @@
   }
 
   function syncCustomPocketBudget() {
-    const customPocket = customCategories.find(
-      c => (c.type || 'expense') === 'expense' && (c.name || '').trim().toLowerCase() === 'pocket'
-    );
-    if (customPocket) {
-      if (!settings.budgets[customPocket.id]) {
-        settings.budgets[customPocket.id] = DEFAULT_BUDGETS.pocket;
+    const customLoanPayment = customCategories.find(c => {
+      const n = (c.name || '').trim().toLowerCase();
+      return (c.type || 'expense') === 'expense' && (n === 'pocket' || n === 'loan payment');
+    });
+    if (customLoanPayment) {
+      if (!settings.budgets[customLoanPayment.id]) {
+        settings.budgets[customLoanPayment.id] = DEFAULT_BUDGETS.pocket;
       }
       settings.budgets.pocket = 0;
     }
@@ -1159,9 +1178,10 @@
               hasNewLocal = true;
             }
           });
+          const renamedInCloud = migrateCustomCategoryNames(merged);
           customCategories = merged;
           syncCustomPocketBudget();
-          saveCustomCategories(!hasNewLocal);
+          saveCustomCategories(!hasNewLocal && !renamedInCloud);
           renderCategoriesGrid();
           renderCategoryFilters();
           updateAnalytics();
@@ -1773,12 +1793,16 @@
     // Filter by Search Query
     if (historySearchQuery) {
       const q = historySearchQuery.toLowerCase();
-      filtered = filtered.filter(tx =>
-        (tx.notes && tx.notes.toLowerCase().includes(q)) ||
-        (tx.categoryName && tx.categoryName.toLowerCase().includes(q)) ||
-        (tx.spentByName && tx.spentByName.toLowerCase().includes(q)) ||
-        (tx.amount.toString().includes(q))
-      );
+      filtered = filtered.filter(tx => {
+        const resolvedCatName = (findCategoryById(tx.categoryId)?.name || tx.categoryName || '').toLowerCase();
+        return (
+          (tx.notes && tx.notes.toLowerCase().includes(q)) ||
+          resolvedCatName.includes(q) ||
+          (tx.categoryName && tx.categoryName.toLowerCase().includes(q)) ||
+          (tx.spentByName && tx.spentByName.toLowerCase().includes(q)) ||
+          (tx.amount.toString().includes(q))
+        );
+      });
     }
 
     if (filtered.length === 0) {
@@ -2365,12 +2389,16 @@
       const amtNum = Number(tx.amount) || 0;
       const cleanDate = normalizeDateYMD(tx.date, tx.timestamp) || tx.date || '';
 
+      const resolvedCatName = tx.type === 'transfer'
+        ? (tx.categoryName || "Transfer to Faiza's Wallet")
+        : (findCategoryById(tx.categoryId)?.name || tx.categoryName || '');
+
       const row = [
         escapeCSV(cleanDate),
         escapeCSV(tx.time || '12:00:00'),
         escapeCSV(txTypeLabel),
         escapeCSV(accountLabel),
-        escapeCSV(tx.categoryName || ''),
+        escapeCSV(resolvedCatName),
         escapeCSV(mem.name),
         amtNum.toFixed(2),
         escapeCSV(tx.currency || settings.currency),
@@ -2478,12 +2506,15 @@
         : getTxPaidFrom(tx) === 'faiza_wallet'
         ? '👛 Faiza'
         : '🏦 Buffer';
+      const resolvedCatName = isTrans
+        ? (tx.categoryName || "Transfer to Faiza's Wallet")
+        : (findCategoryById(tx.categoryId)?.name || tx.categoryName || '');
       tableHtml += `
         <tr>
           <td>${escapeHTML(tx.date)}</td>
           <td>${isInc ? 'Income' : isTrans ? 'Transfer' : 'Expense'}</td>
           <td>${escapeHTML(acctShort)}</td>
-          <td>${escapeHTML(tx.categoryName)}</td>
+          <td>${escapeHTML(resolvedCatName)}</td>
           <td>${escapeHTML(mem.name)}</td>
           <td>${isInc ? '+' : isTrans ? '🔄 ' : ''}${formatNumber(tx.amount)}</td>
         </tr>
